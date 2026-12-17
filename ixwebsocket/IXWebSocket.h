@@ -131,6 +131,13 @@ namespace ix
         void checkConnection(bool firstConnectionAttempt);
         static void invokeTrafficTrackerCallback(size_t size, bool incoming);
 
+        // Calls the message callback through a copy taken under
+        // _onMessageCallbackMutex, never with that lock held, and does nothing
+        // if none is set. The callback is set on one thread (a server empties it
+        // as a connection ends) and called on another (close() from a server
+        // that's stopping), so it's never called directly.
+        void invokeOnMessageCallback(const WebSocketMessagePtr& message);
+
         // Server
         WebSocketInitResult connectToSocket(std::unique_ptr<Socket>,
                                             int timeoutSecs,
@@ -150,6 +157,7 @@ namespace ix
         mutable std::mutex _configMutex; // protect all config variables access
 
         OnMessageCallback _onMessageCallback;
+        mutable std::mutex _onMessageCallbackMutex; // guards _onMessageCallback
         static OnTrafficTrackerCallback _onTrafficTrackerCallback;
 
         std::atomic<bool> _stop;

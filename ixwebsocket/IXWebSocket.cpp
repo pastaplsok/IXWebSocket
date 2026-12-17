@@ -46,7 +46,7 @@ namespace ix
         _ws.setOnCloseCallback(
             [this](uint16_t code, const std::string& reason, size_t wireSize, bool remote)
             {
-                _onMessageCallback(
+                invokeOnMessageCallback(
                     ix::make_unique<WebSocketMessage>(WebSocketMessageType::Close,
                                                       emptyMsg,
                                                       wireSize,
@@ -245,7 +245,7 @@ namespace ix
             return status;
         }
 
-        _onMessageCallback(ix::make_unique<WebSocketMessage>(
+        invokeOnMessageCallback(ix::make_unique<WebSocketMessage>(
             WebSocketMessageType::Open,
             emptyMsg,
             0,
@@ -281,7 +281,7 @@ namespace ix
             return status;
         }
 
-        _onMessageCallback(
+        invokeOnMessageCallback(
             ix::make_unique<WebSocketMessage>(WebSocketMessageType::Open,
                                               emptyMsg,
                                               0,
@@ -369,7 +369,7 @@ namespace ix
                 connectErr.reason = status.errorStr;
                 connectErr.http_status = status.http_status;
 
-                _onMessageCallback(ix::make_unique<WebSocketMessage>(WebSocketMessageType::Error,
+                invokeOnMessageCallback(ix::make_unique<WebSocketMessage>(WebSocketMessageType::Error,
                                                                      emptyMsg,
                                                                      0,
                                                                      connectErr,
@@ -449,7 +449,7 @@ namespace ix
 
                     bool binary = messageKind == WebSocketTransport::MessageKind::MSG_BINARY;
 
-                    _onMessageCallback(ix::make_unique<WebSocketMessage>(webSocketMessageType,
+                    invokeOnMessageCallback(ix::make_unique<WebSocketMessage>(webSocketMessageType,
                                                                          msg,
                                                                          wireSize,
                                                                          webSocketErrorInfo,
@@ -464,12 +464,33 @@ namespace ix
 
     void WebSocket::setOnMessageCallback(const OnMessageCallback& callback)
     {
-        _onMessageCallback = callback;
+        // The old callback, if any, is destroyed outside the lock: it may own
+        // objects whose destructors do anything.
+        OnMessageCallback old = callback;
+        {
+            std::lock_guard<std::mutex> lock(_onMessageCallbackMutex);
+            std::swap(_onMessageCallback, old);
+        }
     }
 
     bool WebSocket::isOnMessageCallbackRegistered() const
     {
+        std::lock_guard<std::mutex> lock(_onMessageCallbackMutex);
         return _onMessageCallback != nullptr;
+    }
+
+    void WebSocket::invokeOnMessageCallback(const WebSocketMessagePtr& message)
+    {
+        OnMessageCallback callback;
+        {
+            std::lock_guard<std::mutex> lock(_onMessageCallbackMutex);
+            callback = _onMessageCallback;
+        }
+
+        if (callback)
+        {
+            callback(message);
+        }
     }
 
     void WebSocket::setTrafficTrackerCallback(const OnTrafficTrackerCallback& callback)
